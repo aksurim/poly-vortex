@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vortex-core",
+    "crates/vortex-bot",
+    "crates/vortex-shared",
+    "crates/decision-engine",
+    "crates/execution-engine",
+    "crates/risk-engine",
+]
+
+[workspace.package]
+edition = "2021"
+license = "UNLICENSED"
+publish = false
