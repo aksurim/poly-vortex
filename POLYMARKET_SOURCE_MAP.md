@@ -1,21 +1,26 @@
 # POLYMARKET SOURCE MAP - POLY-VORTEX
 
 ## STATUS
-- Data/Hora: 2026-04-30 11:29:51 -03:00
-- Fase: FASE 1 - VALIDACAO DA DOCUMENTACAO OFICIAL POLYMARKET
-- Escopo: inventario, validacao documental e mapa de fontes oficiais.
+- Data/Hora: 2026-05-01 21:19:39 -03:00
+- Fase: FASE 11 - READ-ONLY PUBLICO VALIDADO E CLOB PRIVADO BLOQUEADO
+- Escopo: inventario V1 historico, saneamento CLOB V2 e mapa de impactos documentais.
 - Codigo de aplicacao: nao criado.
 - Integracao funcional: nao criada.
-- Resultado geral: BLOQUEADO PARA IMPLEMENTACAO DE LIVE_TRADING, ORDENS REAIS E ORDENS ABERTAS DEPENDENTES DE HEARTBEAT ate resolver BLOCKER-001.
+- Fonte ativa Polymarket Global: `polymarket_oficial_v2/`.
+- Fonte historica/comparativa: `polymarket_oficial_LEGACY_V1_NAO_USAR_COMO_FONTE_ATIVA/`.
+- Fora de escopo: `docs.polymarket.us`.
+- Resultado geral: BLOQUEADO PARA IMPLEMENTACAO DE LIVE_TRADING, ORDENS REAIS, ORDENS ABERTAS DEPENDENTES DE HEARTBEAT, USER CHANNEL AUTENTICADO, DRY-RUN DEPENDENTE DE CONTA REAL E CLOB PRIVADO REAL ate resolver `BLOCKER-001`, `AUTH-BLOCKER-001` e receber autorizacao explicita de fase. `BLOCKER-002` foi resolvido documentalmente para leitura publica V2.
 
 ---
 
 ## INVENTARIO OFICIAL LOCAL
-- Raiz validada: `polymarket_oficial/`
-- Pasta oficial de documentacao: `polymarket_oficial/Documentation/`
-- Pasta oficial de API Reference: `polymarket_oficial/API Reference/`
-- Arquivos Markdown oficiais lidos: 164
-- Erros de leitura: 0
+- Raiz V1 historica validada anteriormente: `polymarket_oficial_LEGACY_V1_NAO_USAR_COMO_FONTE_ATIVA/`
+- Raiz V2 ativa validada: `polymarket_oficial_v2/`
+- Pasta oficial V2 de documentacao: `polymarket_oficial_v2/Documentation/`
+- Pasta oficial V2 de API Reference: `polymarket_oficial_v2/API Reference/`
+- Pasta oficial V2 de migracao: `polymarket_oficial_v2/Migrating to CLOB V2/`
+- Arquivos Markdown oficiais V2 lidos: 162
+- Erros de leitura V2: 0
 - Cobertura critica encontrada:
   - Markets
   - Orderbook
@@ -35,13 +40,172 @@
 
 ## REGRAS DE PRECEDENCIA DOCUMENTAL
 - BLUEPRINT.md prevalece em conflito de arquitetura do projeto.
-- Documentacao oficial local em `polymarket_oficial/Documentation/` e `polymarket_oficial/API Reference/` prevalece sobre resumos locais.
+- `polymarket_oficial_v2/` prevalece para qualquer decisao Polymarket Global apos a migracao CLOB V2.
+- `Migrating to CLOB V2/Migrating to CLOB V2.md` prevalece para diferencas V1/V2.
+- Documentacao oficial local em `polymarket_oficial_v2/Documentation/` e `polymarket_oficial_v2/API Reference/` prevalece sobre resumos locais.
+- `docs.polymarket.us` esta fora do escopo do Poly-Vortex.
+- `polymarket_oficial_LEGACY_V1_NAO_USAR_COMO_FONTE_ATIVA/` e apenas referencia historica/comparativa e nao pode fundamentar nova implementacao sem validacao explicita contra V2.
 - `POLYMARKET_INTEGRATION_GUIDE.md` continua como guia interpretativo Aksurim.
 - Arquivos `01_*.md` a `09_*.md` sao auxiliares locais e nao substituem fonte oficial.
 
 ---
 
-## MAPA DE FONTES POR CONTRATO CRITICO
+## SANEAMENTO DOCUMENTAL V2 - POLYMARKET GLOBAL
+
+### Confirmacoes de escopo
+- `polymarket_oficial_v2/` foi lida e passa a ser a fonte ativa da integracao Polymarket Global.
+- `docs.polymarket.us` esta fora do escopo e nao deve ser usado no Poly-Vortex.
+- CLOB V2 esta ativo desde 28/04/2026.
+- SDKs V1 e ordens assinadas no formato V1 nao sao suportados em producao CLOB V2.
+- A Fase 11 fica bloqueada ate autorizacao explicita posterior; `BLOCKER-002` sera decidido pela matriz de revalidacao V2 abaixo.
+
+### Fontes V2 principais
+- `polymarket_oficial_v2/00_SUMARIO_ORIENTACAO_POLYMARKET_V2.md`
+- `polymarket_oficial_v2/Migrating to CLOB V2/Migrating to CLOB V2.md`
+- `polymarket_oficial_v2/API Reference/Overview/Authentication.md`
+- `polymarket_oficial_v2/API Reference/Overview/Clients & SDKs.md`
+- `polymarket_oficial_v2/Documentation/Resources/Contracts.md`
+- `polymarket_oficial_v2/Documentation/Core Concepts/Polymarket USD.md`
+- `polymarket_oficial_v2/Documentation/Trading/Orders/Create Order.md`
+- `polymarket_oficial_v2/API Reference/Orders/POST Post a new order.md`
+- `polymarket_oficial_v2/API Reference/Orders/POST Send heartbeat.md`
+- `polymarket_oficial_v2/Documentation/Trading/Fees.md`
+- `polymarket_oficial_v2/API Reference/Orderbook & Pricing/GET Get CLOB market info.md`
+- `polymarket_oficial_v2/Documentation/Trading/WebSocket/Market Channel.md`
+- `polymarket_oficial_v2/Documentation/Trading/WebSocket/User Channel.md`
+
+### Impactos V2 por contrato
+- Endpoint de producao: CLOB V2 usa `https://clob.polymarket.com`; `https://clob-v2.polymarket.com` era host de teste pre-cutover e nao e alvo produtivo.
+- SDK/client: V2 usa `@polymarket/clob-client-v2`, `py-clob-client-v2` e documentacao de Rust SDK V2; `@polymarket/clob-client` e `py-clob-client` V1 ficam obsoletos para producao.
+- Autenticacao L1/L2: API auth permanece conceitualmente igual; L1 usa `ClobAuthDomain` versao `"1"` e L2 usa os 5 headers `POLY_*`. A assinatura de ordem, porem, mudou.
+- EIP-712 domain: o dominio da Exchange para assinatura de ordem mudou para version `"2"`; o dominio de autenticacao L1 nao mudou.
+- `verifyingContract`: Exchange V2 `0xE111180000d2663C0091e4f400237545B87B996B`; Neg Risk CTF Exchange V2 `0xe2222d279d744050d28e00520010520000310F59`.
+- Order struct: assinatura V2 remove `taker`, `expiration`, `nonce` e `feeRateBps`; adiciona `timestamp`, `metadata` e `builder`. `expiration` continua no body `POST /order` para GTD, mas nao faz parte da struct EIP-712 assinada.
+- Criacao de ordens: `POST /order` continua endpoint de criacao, mas payload V2 exige `timestamp`, `metadata`, `builder`, `salt`, `signatureType`, `signature`; `feeRateBps`, `nonce` e `taker` V1 nao devem ser reaproveitados. `post_only` permanece valido apenas para GTC/GTD e deve ser revalidado em dry-run futuro.
+- Cancelamento: endpoints `DELETE /order`, `/orders`, `/cancel-all` e `/cancel-market-orders` continuam exigindo L2 auth e resposta com `canceled`/`not_canceled`; todo cancelamento permanece best-effort seguido de reconsulta/reconciliacao.
+- Heartbeat: documentacao narrativa V2 ainda descreve `heartbeat_id`, janela de 10s + buffer e cancelamento automatico de ordens abertas; API Reference V2 de `POST /heartbeats` documenta resposta formal apenas `{status: ok}`. `BLOCKER-001` permanece ativo.
+- Fees: fees sao definidas/calculadas no match time; makers nao pagam fees; `feeRateBps` nao deve ser campo assinado da ordem V2. Fee details devem ser obtidos via `getClobMarketInfo(conditionID)` quando aplicavel.
+- Tick size: continua necessario validar tick size por token/mercado; V2 introduz `getClobMarketInfo()` como fonte agregada para `mts` e demais parametros CLOB.
+- pUSD/collateral: collateral mudou de USDC.e para pUSD (`0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB`), ERC-20 em Polygon com 6 decimais. API-only traders devem considerar wrapping USDC.e -> pUSD via CollateralOnramp.
+- Balances/allowances: BUY exige saldo/allowance pUSD suficiente; SELL exige allowance de conditional tokens; CLOB rate limits V2 citam `GET balance allowance` e `UPDATE balance allowance`, mas contratos de leitura/escrita ainda exigem revalidacao especifica antes de qualquer implementacao.
+- Orderbook/pricing: endpoints read-only permanecem publicos em `https://clob.polymarket.com`; `/book` usa `token_id`, retorna market, asset_id, timestamp, hash, bids, asks, min_order_size, tick_size, neg_risk e last_trade_price. `/clob-markets/{condition_id}` agrega tokens, tick size, min order size, fee details e RFQ status.
+- WebSocket Market/User: URLs permanecem `wss://ws-subscriptions-clob.polymarket.com/ws/market` e `/ws/user`; payloads principais permanecem em grande parte iguais; `last_trade_price.fee_rate_bps` reflete fee efetivamente cobrada no trade; WS continua sendo sinal/reconciliacao rapida, nunca fonte unica de verdade.
+- Positions/trades/reconciliacao: trades mantem estados `MATCHED`, `MINED`, `CONFIRMED`, `RETRYING`, `FAILED`; `bucket_index` e `match_time` podem ser necessarios para reconciliar trade logico em multiplas transacoes. Posicoes devem ser revalidadas contra Data API/Profile V2.
+- Rate limits/errors: CLOB V2 em `https://clob.polymarket.com` mantem limites por grupos; `GET balance allowance` 200 req/10s, `UPDATE balance allowance` 50 req/10s, market data e trading com limites especificos. 425, 429, 500 e 503 continuam exigindo backoff/estado seguro.
+- Relayer/gasless: relayer V2 usa `https://relayer-v2.polymarket.com`, Relayer API Key, `RELAYER_API_KEY` e `RELAYER_API_KEY_ADDRESS`; cobre deploy wallet, approvals de pUSD/outcome tokens, CTF operations e transfers. Builder HMAC antigo nao assina ordens V2, mas pode continuar relacionado ao relayer.
+- Contracts: V2 contracts em Polygon chain id 137 devem substituir enderecos Exchange V1; CTF Exchange V2, Neg Risk CTF Exchange V2, pUSD, CollateralOnramp/Offramp e adapters devem vir de `Documentation/Resources/Contracts.md`.
+
+### Contratos V1 obsoletos ou pendentes de revalidacao
+- Obsoleto para producao: SDKs V1 (`@polymarket/clob-client`, `py-clob-client`) e qualquer estrutura de ordem assinada V1.
+- Obsoleto para assinatura V2: `nonce`, `feeRateBps`, `taker` e `expiration` dentro da struct EIP-712 assinada.
+- Obsoleto para collateral operacional: assumir USDC.e como collateral direto de trading.
+- Obsoleto para Exchange/verifyingContract: enderecos V1 `0x4bFb41d5B3570DeFd03C39a9A4D8dE6Bd8B8982E` e `0xC5d563A36AE78145C45a50134d48A1215220f80a` como destino de assinatura V2.
+- Precisa de revalidacao: contratos Rust existentes em `polymarket_market_data`, `polymarket_market_ws` e `polymarket_user_ws`, pois foram criados com base V1 e podem estar parcialmente compativeis mas nao devem ser tratados como fonte aprovada para Fase 11.
+- Precisa de revalidacao: heartbeat e semantica de `heartbeat_id` por divergencia narrativa/API Reference V2.
+- Precisa de revalidacao: balances/allowances e approvals pUSD/outcome tokens antes de qualquer read-only privado, dry-run ou ordem.
+
+## MATRIZ ATIVA DE REVALIDACAO V2
+
+### 1. Endpoint de producao
+- Status: VALIDADO V2.
+- Fonte oficial: `polymarket_oficial_v2/Migrating to CLOB V2/Migrating to CLOB V2.md`.
+- Decisao: usar `https://clob.polymarket.com` para CLOB Global. `https://clob-v2.polymarket.com` era host de teste pre-cutover.
+- Impacto: qualquer configuracao antiga ou host V1/pre-cutover precisa de ajuste antes de uso operacional.
+
+### 2. SDK/client
+- Status: VALIDADO V2.
+- Fontes oficiais: `polymarket_oficial_v2/API Reference/Overview/Clients & SDKs.md`; `polymarket_oficial_v2/Migrating to CLOB V2/Migrating to CLOB V2.md`.
+- Decisao: V2 usa `@polymarket/clob-client-v2`, `py-clob-client-v2` e SDK Rust V2 quando aplicavel.
+- Impacto: SDKs V1 estao obsoletos para producao.
+
+### 3. Autenticacao L1/L2
+- Status: VALIDADO V2.
+- Fonte oficial: `polymarket_oficial_v2/API Reference/Overview/Authentication.md`.
+- Decisao: auth L1/L2 permanece conceitualmente igual; L1 usa `ClobAuthDomain` version `"1"` e L2 usa headers `POLY_ADDRESS`, `POLY_SIGNATURE`, `POLY_TIMESTAMP`, `POLY_API_KEY`, `POLY_PASSPHRASE`.
+- Impacto: nao criar nem usar credenciais reais nesta fase; assinatura de ordem V2 e contrato separado.
+
+### 4. EIP-712 domain e verifyingContract
+- Status: VALIDADO V2.
+- Fontes oficiais: `polymarket_oficial_v2/Migrating to CLOB V2/Migrating to CLOB V2.md`; `polymarket_oficial_v2/Documentation/Resources/Contracts.md`.
+- Decisao: assinatura de ordem usa Exchange domain version `"2"`; Exchange V2 `0xE111180000d2663C0091e4f400237545B87B996B`; Neg Risk Exchange V2 `0xe2222d279d744050d28e00520010520000310F59`.
+- Impacto: Exchange/verifyingContract V1 fica obsoleto para assinatura de ordem V2.
+
+### 5. Order struct e criacao de ordens
+- Status: VALIDADO V2 COM BLOQUEIO OPERACIONAL.
+- Fontes oficiais: `polymarket_oficial_v2/Documentation/Trading/Orders/Create Order.md`; `polymarket_oficial_v2/API Reference/Orders/POST Post a new order.md`.
+- Decisao: struct assinada V2 remove `taker`, `expiration`, `nonce` e `feeRateBps`; adiciona `timestamp`, `metadata` e `builder`. `expiration` permanece apenas no body `POST /order` para GTD.
+- Impacto: contratos V1 de ordem devem ser substituidos em fase futura autorizada. Nenhuma assinatura, dry-run ou ordem real foi criada.
+
+### 6. Cancelamento
+- Status: VALIDADO V2 COM BLOQUEIO OPERACIONAL.
+- Fontes oficiais: `polymarket_oficial_v2/Documentation/Trading/Orders/Cancel Order.md`; `polymarket_oficial_v2/API Reference/Orders/DEL Cancel single order.md`; `polymarket_oficial_v2/API Reference/Orders/DEL Cancel multiple orders.md`; `polymarket_oficial_v2/API Reference/Orders/DEL Cancel all orders.md`; `polymarket_oficial_v2/API Reference/Orders/DEL Cancel orders for a market.md`.
+- Decisao: cancelamentos exigem L2 auth e devem ser tratados como best-effort com reconsulta/reconciliacao.
+- Impacto: sem credenciais reais e sem chamadas mutaveis nesta etapa.
+
+### 7. Heartbeat
+- Status: VALIDADO COM `BLOCKER-001` ATIVO.
+- Fontes oficiais: `polymarket_oficial_v2/Documentation/Trading/Orders/Create Order.md`; `polymarket_oficial_v2/API Reference/Orders/POST Send heartbeat.md`.
+- Decisao: narrativa V2 descreve `heartbeat_id`, janela de 10s + buffer e cancelamento automatico; API Reference formal documenta apenas resposta `{status: ok}`.
+- Impacto: heartbeat operacional definitivo, ordens reais abertas e LIVE_TRADING continuam bloqueados por `BLOCKER-001`.
+
+### 8. Fees e tick size
+- Status: VALIDADO V2.
+- Fontes oficiais: `polymarket_oficial_v2/Documentation/Trading/Fees.md`; `polymarket_oficial_v2/API Reference/Orderbook & Pricing/GET Get CLOB market info.md`.
+- Decisao: fees sao calculadas em match time; makers nao pagam fees; `feeRateBps` nao deve ser assinado na ordem V2. Tick size deve vir de mercado/token, com `getClobMarketInfo()` como fonte agregada.
+- Impacto: qualquer modelo que injete fee na assinatura V1 esta obsoleto.
+
+### 9. pUSD/collateral e balances/allowances
+- Status: VALIDADO V2 COM PENDENCIA PARA CAMINHOS PRIVADOS/MUTAVEIS.
+- Fontes oficiais: `polymarket_oficial_v2/Documentation/Core Concepts/Polymarket USD.md`; `polymarket_oficial_v2/Documentation/Resources/Contracts.md`; `polymarket_oficial_v2/API Reference/Overview/Rate Limits.md`; `polymarket_oficial_v2/Documentation/Resources/Error Codes.md`.
+- Decisao: collateral operacional passa a ser pUSD `0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB`; BUY exige saldo/allowance pUSD e SELL exige allowance de conditional tokens.
+- Impacto: USDC.e como collateral direto fica obsoleto. Balances/allowances e approvals devem ser revalidados novamente antes de read-only privado, dry-run, relayer ou ordem.
+
+### 10. Orderbook/pricing
+- Status: VALIDADO V2 PARA READ-ONLY PUBLICO.
+- Fontes oficiais: `polymarket_oficial_v2/API Reference/Orderbook & Pricing/GET Get order book.md`; `polymarket_oficial_v2/API Reference/Orderbook & Pricing/GET Get CLOB market info.md`; `polymarket_oficial_v2/API Reference/Orderbook & Pricing/GET Get market price.md`; `polymarket_oficial_v2/API Reference/Orderbook & Pricing/GET Get midpoint price.md`.
+- Decisao: endpoints publicos read-only permanecem permitidos conceitualmente para Fase 11 futura, desde que autorizada explicitamente e usando `polymarket_oficial_v2/`.
+- Impacto: este e o unico conjunto revalidado como candidato ao proximo passo, sem ordem, sem credencial e sem WS real.
+
+### 11. WebSocket Market/User
+- Status: VALIDADO V2 COM BLOQUEIO DE EXECUCAO REAL.
+- Fontes oficiais: `polymarket_oficial_v2/Documentation/Trading/WebSocket/Market Channel.md`; `polymarket_oficial_v2/Documentation/Trading/WebSocket/User Channel.md`.
+- Decisao: URLs Market/User permanecem documentadas; User Channel exige auth. WS nao e fonte unica de verdade.
+- Impacto: nenhum WS real foi aberto. Uso futuro exige autorizacao de fase e reconciliacao por API.
+
+### 12. Positions/trades/reconciliacao
+- Status: VALIDADO V2 COMO CONTRATO DE RECONCILIACAO FUTURA.
+- Fontes oficiais: `polymarket_oficial_v2/Documentation/Core Concepts/Order Lifecycle.md`; `polymarket_oficial_v2/API Reference/Trades/GET Get trades.md`; `polymarket_oficial_v2/API Reference/Profile/GET Get current positions for a user.md`; `polymarket_oficial_v2/API Reference/Profile/GET Get positions for a market.md`.
+- Decisao: trades mantem estados `MATCHED`, `MINED`, `CONFIRMED`, `RETRYING`, `FAILED`; `match_time` e `bucket_index` podem ser necessarios para reconciliacao.
+- Impacto: sem consulta real nesta etapa; reconciliacao privada fica para fase autorizada.
+
+### 13. Rate limits/errors
+- Status: VALIDADO V2.
+- Fontes oficiais: `polymarket_oficial_v2/API Reference/Overview/Rate Limits.md`; `polymarket_oficial_v2/Documentation/Resources/Error Codes.md`; `polymarket_oficial_v2/Documentation/Resources/Matching Engine Restarts.md`.
+- Decisao: respeitar limites oficiais por grupo; HTTP 425, 429, 500 e 503 exigem backoff/estado seguro.
+- Impacto: futuros clientes devem ter throttle conservador e parser de erro defensivo.
+
+### 14. Relayer/gasless
+- Status: VALIDADO V2 COM BLOQUEIO PARA IMPLEMENTACAO.
+- Fontes oficiais: `polymarket_oficial_v2/Documentation/Trading/Gasless Transactions.md`; `polymarket_oficial_v2/Documentation/Resources/Contracts.md`.
+- Decisao: relayer V2 usa `https://relayer-v2.polymarket.com` e headers `RELAYER_API_KEY`, `RELAYER_API_KEY_ADDRESS`; cobre deploy wallet, approvals, split/merge/redeem e transfers.
+- Impacto: nao criar relayer, approvals ou transacoes gasless nesta fase.
+
+### 14.1 Distincao de credenciais e Builder Code
+- Status: BLOQUEADO PARA AUTENTICACAO CLOB PRIVADA ATE CONFIRMACAO OFICIAL.
+- Fontes oficiais: `polymarket_oficial_v2/Documentation/Trading/Orders/Order Attribution.md`; `polymarket_oficial_v2/Documentation/Builder Program/Builder Code.md`; `polymarket_oficial_v2/Documentation/Trading/Gasless Transactions.md`; `polymarket_oficial_v2/API Reference/Overview/Authentication.md`.
+- Builder Code: identificador publico de atribuicao builder no CLOB V2, usado em campos de atribuicao da ordem. Nao e segredo e nao autentica endpoints privados.
+- Builder/Relayer API Keys: chaves de escopo Builder/Relayer/gasless, usadas com headers Builder ou `RELAYER_API_KEY`/`RELAYER_API_KEY_ADDRESS` no Relayer. Nao substituem CLOB L2 API Credentials.
+- CLOB L2 API Credentials: credenciais de escopo CLOB privado, usadas com `POLY_ADDRESS`, `POLY_SIGNATURE`, `POLY_TIMESTAMP`, `POLY_API_KEY` e `POLY_PASSPHRASE`.
+- Decisao: nao usar Builder Code como `POLY_API_KEY`; nao usar Relayer API Key como CLOB L2 API Key; nao usar Builder Code para autenticar `/data/orders` ou `/trades`.
+- Impacto: read-only privado CLOB permanece bloqueado por `AUTH-BLOCKER-001` ate confirmacao das credenciais CLOB L2/readonly corretas.
+
+### 15. Contracts
+- Status: VALIDADO V2.
+- Fonte oficial: `polymarket_oficial_v2/Documentation/Resources/Contracts.md`.
+- Decisao: Polygon chain id 137; usar CTF Exchange V2, Neg Risk CTF Exchange V2, pUSD, adapters e ramp contracts documentados em V2.
+- Impacto: contratos V1 de Exchange e collateral direto estao obsoletos para nova implementacao.
+
+## MAPA DE FONTES V1 HISTORICO - NAO USAR COMO FONTE ATIVA
 
 ### 1. Autenticacao CLOB
 - Status: VALIDADO
@@ -385,6 +549,99 @@
   - `HeartbeatMode::StatefulWithId`: usa `heartbeat_id` somente se confirmado por fonte oficial, SDK ou teste autorizado.
   - Qualquer implementacao futura deve iniciar em modo seguro e sem ordens reais ate validacao.
 
+### BLOCKER-002 - Polymarket CLOB V2 Migration
+- Severidade: CRITICA
+- Area: toda integracao Polymarket Global real.
+- Status: RESOLVIDO DOCUMENTALMENTE PARA AUTORIZACAO FUTURA DA FASE 11 READ-ONLY PUBLICA.
+- Data de criacao: 2026-05-01 17:24:13 -03:00.
+- Data de resolucao documental: 2026-05-01 17:29:07 -03:00.
+- Causa:
+  - `polymarket_oficial_v2/` adicionou nova base oficial Global com CLOB V2, Exchange V2, pUSD, nova assinatura de ordem, fees em match time, endpoints/SDKs V2 e contratos V2.
+  - CLOB V2 esta ativo desde 28/04/2026.
+  - SDKs V1 e ordens assinadas V1 nao sao suportados em producao.
+- Decisao de arquitetura:
+  - Tratar `polymarket_oficial_v2/` como fonte ativa.
+  - Tratar `polymarket_oficial_LEGACY_V1_NAO_USAR_COMO_FONTE_ATIVA/` apenas como historico/comparativo.
+  - Nao usar `docs.polymarket.us`.
+  - A revalidacao documental V2 foi concluida para permitir que Joannderson autorize explicitamente a Fase 11 read-only publica.
+  - Read-only privado, dry-run, assinatura, API mutavel, WebSocket real, credenciais reais, ordem real ou qualquer integracao funcional continuam exigindo fase autorizada e validacao propria.
+- Impacto imediato:
+  - Contratos V1 antigos de ordem assinada, Exchange/verifyingContract, collateral USDC.e, feeRateBps assinado, nonce/taker e SDK V1 ficam obsoletos para producao.
+  - Contratos ja criados em codigo para Polymarket devem ser tratados como pendentes de revalidacao V2 antes de uso operacional.
+- Resultado:
+  - Matriz ativa V2 criada neste Source Map.
+  - Contratos V1 obsoletos e pontos que exigem ajuste futuro foram identificados.
+  - `BLOCKER-002` nao bloqueia mais a autorizacao explicita da Fase 11 read-only publica.
+- Acao obrigatoria remanescente:
+  - Atualizar contratos compartilhados somente em fase autorizada posterior.
+  - Manter `BLOCKER-001` separado e ativo ate decisao especifica sobre heartbeat.
+  - Nao usar rotas privadas/mutaveis, credenciais, WS real, dry-run ou ordem real sem nova etapa autorizada.
+
+### AUTH-BLOCKER-001 - CLOB Private Read-only Authentication
+- Severidade: ALTA
+- Area: Fase 11 read-only privado, CLOB V2 Global, CLOB L2 API Credentials, conta Google/Magic Link.
+- Status: ATIVO.
+- Data de criacao: 2026-05-01 18:47:08 -03:00.
+- Data de atualizacao por suporte oficial: 2026-05-01 21:19:39 -03:00.
+- Fonte: suporte oficial Polymarket, conforme atendimento registrado por Joannderson.
+- Estado confirmado:
+  - Conectividade publica CLOB/Gamma/Data API validada.
+  - WebSocket publico Market Channel validado.
+  - Relayer validado apenas no escopo Relayer/gasless.
+  - CLOB privado read-only retorna `401 Unauthorized` em `GET /data/orders` e `GET /trades`.
+- Confirmacoes do suporte oficial Polymarket:
+  - Builder/Relayer API Keys sao diferentes de CLOB L2 API Credentials.
+  - Builder/Relayer API Keys nao autenticam endpoints privados CLOB como `/data/orders` e `/trades`.
+  - Endpoints privados CLOB exigem CLOB L2 credentials: `apiKey`, `secret` e `passphrase`.
+  - CLOB L2 credentials sao criadas ou derivadas via autenticacao L1.
+  - Autenticacao L1 exige assinatura EIP-712 com a private key da wallet.
+  - Contas Google/Magic Link usam `POLY_PROXY`.
+  - Para contas Google/Magic Link, gerar/derivar CLOB L2 credentials exige exportar a private key da Polymarket.
+  - `POLY_ADDRESS` na autenticacao CLOB L2 deve ser o signer address derivado da private key.
+  - O endereco exibido no perfil/UI da Polymarket e proxy/funder address e nao e o `POLY_ADDRESS` correto para CLOB L2.
+  - Nao existe endpoint dedicado de "test credentials".
+  - A forma segura de validar CLOB L2 credentials, apos derivadas, e usar endpoint autenticado somente leitura, como user trades ou open orders.
+- Classificacao obrigatoria:
+  - Builder Code: identificador publico de atribuicao builder no CLOB V2.
+  - Builder/Relayer API Keys: escopo Builder/Relayer/gasless.
+  - CLOB L2 API Credentials: escopo CLOB privado.
+- Diagnostico final:
+  - O erro `401` nao foi causado por letras maiusculas/minusculas no endereco.
+  - As credenciais disponiveis no projeto eram de escopo Builder/Relayer, mas endpoints privados CLOB exigem CLOB L2 credentials derivadas via autenticacao L1.
+  - Sem private key e sem derivacao L1/L2, o read-only privado CLOB nao pode avancar nesta fase.
+- Decisoes:
+  - Nao corrigir por tentativa e erro.
+  - Nao usar private key.
+  - Nao adicionar private key ao `.env`.
+  - Nao importar private key no app.
+  - Nao criar ou derivar credenciais nesta fase.
+  - Nao implementar autenticacao privada CLOB nesta fase.
+  - Nao usar Relayer API Key como se fosse CLOB L2 API Key.
+  - Nao usar Builder Code como `POLY_API_KEY`.
+  - Nao usar Builder Code para autenticar `/data/orders` ou `/trades`.
+  - Nao usar profile/proxy address como `POLY_ADDRESS` para CLOB L2.
+  - Nao avancar para endpoint mutavel.
+  - Nao enviar ordem, cancelar ordem, criar dry-run dependente de conta real, liberar User Channel autenticado ou liberar LIVE_TRADING.
+- Permitido ate nova decisao:
+  - Read-only publico.
+  - WebSocket publico Market Channel.
+  - Gamma/Data API publica.
+  - Simulacao local.
+  - Mocks/stubs.
+  - Contratos internos sem integracao privada real.
+  - Desenvolvimento que nao dependa de private key nem CLOB privado.
+- Proibido ate nova decisao:
+  - Private key no `.env`, no codigo ou em logs.
+  - Derivar CLOB L2 credentials.
+  - `POST`/`DELETE` autenticado.
+  - Ordem real.
+  - Cancelamento real.
+  - User Channel autenticado.
+  - Tentativa cega de autenticacao.
+- Criterio de desbloqueio:
+  - Decisao futura explicita sobre politica segura de private key, signer, KMS ou secret management.
+  - Somente apos autorizacao formal, gerar/derivar CLOB L2 credentials por fluxo seguro e repetir apenas GETs read-only privados documentados.
+
 ### OBS-001 - Status `unmatched` aparece em documentacao narrativa, mas nao no enum OpenAPI de `POST /order`
 - Severidade: MEDIA
 - Area: normalizacao de status de ordem.
@@ -432,7 +689,8 @@
 - Rate limit interno deve ser conservador e inferior ao limite oficial.
 - Matching engine restart HTTP 425 deve ser tratado com backoff e estado seguro.
 - Heartbeat CLOB permanece bloqueado ate resolucao do BLOCKER-001.
-- LIVE_TRADING, ordens reais e ordens abertas dependentes de heartbeat permanecem bloqueadas enquanto BLOCKER-001 estiver ativo.
+- CLOB V2 foi revalidado documentalmente contra `polymarket_oficial_v2/` para permitir autorizacao futura da Fase 11 read-only publica.
+- LIVE_TRADING, ordens reais, ordens abertas dependentes de heartbeat, credenciais reais, WS real, dry-run e integracao funcional Polymarket real permanecem bloqueadas por `BLOCKER-001` e pelas fases ainda nao autorizadas.
 
 ---
 
@@ -444,3 +702,15 @@
 - Tick size, fees e rate limits: VALIDADO.
 - Mapa de fontes: CONCLUIDO.
 - Proxima fase: BLOQUEADA para qualquer caminho que envolva LIVE_TRADING, ordens reais ou ordens abertas dependentes de heartbeat ate decisao sobre BLOCKER-001.
+
+---
+
+## STATUS FINAL DA REVALIDACAO V2
+- Revalidacao documental V2: CONCLUIDA.
+- `BLOCKER-002`: RESOLVIDO DOCUMENTALMENTE para autorizacao futura da Fase 11 read-only publica.
+- `BLOCKER-001`: PERMANECE ATIVO para heartbeat operacional, LIVE_TRADING e ordens reais abertas.
+- `AUTH-BLOCKER-001`: PERMANECE ATIVO para read-only privado CLOB, User Channel autenticado, dry-run dependente de conta real e qualquer fluxo que exija CLOB L2 credentials.
+- Codigo de aplicacao: NAO ALTERADO.
+- Integracao funcional no app, private key, assinatura L1/L2 derivada, dry-run dependente de conta real e ordem real: NAO CRIADOS.
+- Validacoes read-only publicas, WebSocket publico Market Channel e Relayer GET read-only foram executadas e registradas na Fase 11.
+- Proximo passo valido: continuar somente em itens que nao dependam de CLOB privado real, private key, User Channel autenticado, dry-run dependente de conta real ou LIVE_TRADING.
