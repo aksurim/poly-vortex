@@ -7,3 +7,9 @@ publish.workspace = true
 
 [lib]
 path = "src/lib.rs"
+
+[dependencies]
+decision-engine = { path = "../decision-engine" }
+execution-engine = { path = "../execution-engine" }
+risk-engine = { path = "../risk-engine" }
+vortex-shared = { path = "../vortex-shared" }

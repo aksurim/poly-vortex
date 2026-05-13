@@ -981,6 +981,211 @@ fn best_bid_ask_ofi_delta(previous: BestBidAskSample, current: BestBidAskSample)
     bid_contribution + ask_contribution
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecisionLatencyScenario {
+    LargeWindow,
+    OutlierFiltered,
+    ConcurrentLoad,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecisionLatencyPolicy {
+    pub max_decision_time_ms: u64,
+    pub max_window_samples: usize,
+    pub max_outliers_filtered: usize,
+    pub max_concurrent_decisions: usize,
+    pub max_ingestion_block_ms: u64,
+    pub max_execution_block_ms: u64,
+}
+
+impl DecisionLatencyPolicy {
+    pub const DEFAULT_SAFE: Self = Self {
+        max_decision_time_ms: 25,
+        max_window_samples: 50_000,
+        max_outliers_filtered: 500,
+        max_concurrent_decisions: 16,
+        max_ingestion_block_ms: 0,
+        max_execution_block_ms: 0,
+    };
+
+    pub const fn validate(self) -> Result<(), DecisionLatencyError> {
+        if self.max_decision_time_ms == 0
+            || self.max_window_samples == 0
+            || self.max_concurrent_decisions == 0
+        {
+            return Err(DecisionLatencyError::InvalidPolicy);
+        }
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecisionLatencyObservation {
+    pub scenario: DecisionLatencyScenario,
+    pub decision_time_ms: u64,
+    pub window_samples: usize,
+    pub outliers_filtered: usize,
+    pub concurrent_decisions: usize,
+    pub ingestion_blocked_ms: u64,
+    pub execution_blocked_ms: u64,
+}
+
+impl DecisionLatencyObservation {
+    pub const fn validate(self, policy: DecisionLatencyPolicy) -> Result<(), DecisionLatencyError> {
+        if self.decision_time_ms == 0 || self.concurrent_decisions == 0 {
+            return Err(DecisionLatencyError::MissingObservation);
+        }
+
+        if self.window_samples == 0 {
+            return Err(DecisionLatencyError::EmptyWindow);
+        }
+
+        if self.window_samples > policy.max_window_samples {
+            return Err(DecisionLatencyError::WindowTooLarge);
+        }
+
+        if self.outliers_filtered > policy.max_outliers_filtered {
+            return Err(DecisionLatencyError::OutlierBudgetExceeded);
+        }
+
+        if self.concurrent_decisions > policy.max_concurrent_decisions {
+            return Err(DecisionLatencyError::ConcurrentLoadExceeded);
+        }
+
+        if self.ingestion_blocked_ms > policy.max_ingestion_block_ms {
+            return Err(DecisionLatencyError::IngestionBlocked);
+        }
+
+        if self.execution_blocked_ms > policy.max_execution_block_ms {
+            return Err(DecisionLatencyError::ExecutionBlocked);
+        }
+
+        if self.decision_time_ms > policy.max_decision_time_ms {
+            return Err(DecisionLatencyError::DecisionDelayedDiscarded);
+        }
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecisionLatencyInput<'a> {
+    pub observations: &'a [DecisionLatencyObservation],
+    pub policy: DecisionLatencyPolicy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecisionLatencyAction {
+    AcceptDecision,
+    DiscardDelayedDecision,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecisionLatencyReport {
+    pub action: DecisionLatencyAction,
+    pub observations_used: usize,
+    pub max_decision_time_ms: u64,
+    pub max_window_samples: usize,
+    pub max_outliers_filtered: usize,
+    pub max_concurrent_decisions: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecisionLatencyError {
+    EmptyObservationSet,
+    MissingObservation,
+    EmptyWindow,
+    WindowTooLarge,
+    OutlierBudgetExceeded,
+    ConcurrentLoadExceeded,
+    IngestionBlocked,
+    ExecutionBlocked,
+    DecisionDelayedDiscarded,
+    InvalidPolicy,
+}
+
+impl DecisionLatencyError {
+    pub const fn discards_decision(self) -> bool {
+        matches!(
+            self,
+            Self::DecisionDelayedDiscarded
+                | Self::IngestionBlocked
+                | Self::ExecutionBlocked
+                | Self::ConcurrentLoadExceeded
+        )
+    }
+
+    pub const fn action(self) -> DecisionLatencyAction {
+        if self.discards_decision() {
+            DecisionLatencyAction::DiscardDelayedDecision
+        } else {
+            DecisionLatencyAction::AcceptDecision
+        }
+    }
+}
+
+impl fmt::Display for DecisionLatencyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyObservationSet => {
+                formatter.write_str("decision latency observation set is empty")
+            }
+            Self::MissingObservation => {
+                formatter.write_str("decision latency observation is missing")
+            }
+            Self::EmptyWindow => formatter.write_str("decision latency window is empty"),
+            Self::WindowTooLarge => formatter.write_str("decision latency window is too large"),
+            Self::OutlierBudgetExceeded => {
+                formatter.write_str("decision latency outlier budget exceeded")
+            }
+            Self::ConcurrentLoadExceeded => {
+                formatter.write_str("decision latency concurrent load exceeded")
+            }
+            Self::IngestionBlocked => formatter.write_str("decision latency blocked ingestion"),
+            Self::ExecutionBlocked => formatter.write_str("decision latency blocked execution"),
+            Self::DecisionDelayedDiscarded => {
+                formatter.write_str("decision latency exceeded the configured limit")
+            }
+            Self::InvalidPolicy => formatter.write_str("decision latency policy is invalid"),
+        }
+    }
+}
+
+impl core::error::Error for DecisionLatencyError {}
+
+pub fn measure_decision_latency(
+    input: DecisionLatencyInput<'_>,
+) -> Result<DecisionLatencyReport, DecisionLatencyError> {
+    input.policy.validate()?;
+
+    if input.observations.is_empty() {
+        return Err(DecisionLatencyError::EmptyObservationSet);
+    }
+
+    let mut max_decision_time_ms = 0;
+    let mut max_window_samples = 0;
+    let mut max_outliers_filtered = 0;
+    let mut max_concurrent_decisions = 0;
+
+    for observation in input.observations {
+        observation.validate(input.policy)?;
+        max_decision_time_ms = max_decision_time_ms.max(observation.decision_time_ms);
+        max_window_samples = max_window_samples.max(observation.window_samples);
+        max_outliers_filtered = max_outliers_filtered.max(observation.outliers_filtered);
+        max_concurrent_decisions = max_concurrent_decisions.max(observation.concurrent_decisions);
+    }
+
+    Ok(DecisionLatencyReport {
+        action: DecisionLatencyAction::AcceptDecision,
+        observations_used: input.observations.len(),
+        max_decision_time_ms,
+        max_window_samples,
+        max_outliers_filtered,
+        max_concurrent_decisions,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1043,6 +1248,20 @@ mod tests {
                 enable_live_trading: false,
                 enable_real_orders: false,
             },
+        }
+    }
+
+    fn decision_latency_observation(
+        scenario: DecisionLatencyScenario,
+    ) -> DecisionLatencyObservation {
+        DecisionLatencyObservation {
+            scenario,
+            decision_time_ms: 10,
+            window_samples: 1_000,
+            outliers_filtered: 10,
+            concurrent_decisions: 2,
+            ingestion_blocked_ms: 0,
+            execution_blocked_ms: 0,
         }
     }
 
@@ -1705,5 +1924,208 @@ mod tests {
         let error = evaluate_entry_rule(entry_input(), policy).unwrap_err();
 
         assert_eq!(error, EntryRuleError::InvalidPolicy);
+    }
+
+    #[test]
+    fn accepts_decision_latency_for_large_window_within_policy() {
+        let observation = DecisionLatencyObservation {
+            scenario: DecisionLatencyScenario::LargeWindow,
+            window_samples: DecisionLatencyPolicy::DEFAULT_SAFE.max_window_samples,
+            decision_time_ms: DecisionLatencyPolicy::DEFAULT_SAFE.max_decision_time_ms,
+            ..decision_latency_observation(DecisionLatencyScenario::LargeWindow)
+        };
+
+        let report = measure_decision_latency(DecisionLatencyInput {
+            observations: &[observation],
+            policy: DecisionLatencyPolicy::DEFAULT_SAFE,
+        })
+        .unwrap();
+
+        assert_eq!(report.action, DecisionLatencyAction::AcceptDecision);
+        assert_eq!(report.observations_used, 1);
+        assert_eq!(
+            report.max_window_samples,
+            DecisionLatencyPolicy::DEFAULT_SAFE.max_window_samples
+        );
+    }
+
+    #[test]
+    fn rejects_decision_latency_when_window_is_too_large() {
+        let observation = DecisionLatencyObservation {
+            scenario: DecisionLatencyScenario::LargeWindow,
+            window_samples: DecisionLatencyPolicy::DEFAULT_SAFE.max_window_samples + 1,
+            ..decision_latency_observation(DecisionLatencyScenario::LargeWindow)
+        };
+
+        let error = measure_decision_latency(DecisionLatencyInput {
+            observations: &[observation],
+            policy: DecisionLatencyPolicy::DEFAULT_SAFE,
+        })
+        .unwrap_err();
+
+        assert_eq!(error, DecisionLatencyError::WindowTooLarge);
+    }
+
+    #[test]
+    fn accepts_decision_latency_with_filtered_outliers_inside_budget() {
+        let observation = DecisionLatencyObservation {
+            scenario: DecisionLatencyScenario::OutlierFiltered,
+            outliers_filtered: DecisionLatencyPolicy::DEFAULT_SAFE.max_outliers_filtered,
+            ..decision_latency_observation(DecisionLatencyScenario::OutlierFiltered)
+        };
+
+        let report = measure_decision_latency(DecisionLatencyInput {
+            observations: &[observation],
+            policy: DecisionLatencyPolicy::DEFAULT_SAFE,
+        })
+        .unwrap();
+
+        assert_eq!(
+            report.max_outliers_filtered,
+            DecisionLatencyPolicy::DEFAULT_SAFE.max_outliers_filtered
+        );
+    }
+
+    #[test]
+    fn rejects_decision_latency_when_outlier_budget_is_exceeded() {
+        let observation = DecisionLatencyObservation {
+            scenario: DecisionLatencyScenario::OutlierFiltered,
+            outliers_filtered: DecisionLatencyPolicy::DEFAULT_SAFE.max_outliers_filtered + 1,
+            ..decision_latency_observation(DecisionLatencyScenario::OutlierFiltered)
+        };
+
+        let error = measure_decision_latency(DecisionLatencyInput {
+            observations: &[observation],
+            policy: DecisionLatencyPolicy::DEFAULT_SAFE,
+        })
+        .unwrap_err();
+
+        assert_eq!(error, DecisionLatencyError::OutlierBudgetExceeded);
+    }
+
+    #[test]
+    fn accepts_decision_latency_under_concurrent_load() {
+        let observation = DecisionLatencyObservation {
+            scenario: DecisionLatencyScenario::ConcurrentLoad,
+            concurrent_decisions: DecisionLatencyPolicy::DEFAULT_SAFE.max_concurrent_decisions,
+            ..decision_latency_observation(DecisionLatencyScenario::ConcurrentLoad)
+        };
+
+        let report = measure_decision_latency(DecisionLatencyInput {
+            observations: &[observation],
+            policy: DecisionLatencyPolicy::DEFAULT_SAFE,
+        })
+        .unwrap();
+
+        assert_eq!(
+            report.max_concurrent_decisions,
+            DecisionLatencyPolicy::DEFAULT_SAFE.max_concurrent_decisions
+        );
+    }
+
+    #[test]
+    fn rejects_decision_latency_when_concurrent_load_is_exceeded() {
+        let observation = DecisionLatencyObservation {
+            scenario: DecisionLatencyScenario::ConcurrentLoad,
+            concurrent_decisions: DecisionLatencyPolicy::DEFAULT_SAFE.max_concurrent_decisions + 1,
+            ..decision_latency_observation(DecisionLatencyScenario::ConcurrentLoad)
+        };
+
+        let error = measure_decision_latency(DecisionLatencyInput {
+            observations: &[observation],
+            policy: DecisionLatencyPolicy::DEFAULT_SAFE,
+        })
+        .unwrap_err();
+
+        assert_eq!(error, DecisionLatencyError::ConcurrentLoadExceeded);
+        assert!(error.discards_decision());
+        assert_eq!(
+            error.action(),
+            DecisionLatencyAction::DiscardDelayedDecision
+        );
+    }
+
+    #[test]
+    fn rejects_decision_latency_when_ingestion_is_blocked() {
+        let observation = DecisionLatencyObservation {
+            ingestion_blocked_ms: 1,
+            ..decision_latency_observation(DecisionLatencyScenario::LargeWindow)
+        };
+
+        let error = measure_decision_latency(DecisionLatencyInput {
+            observations: &[observation],
+            policy: DecisionLatencyPolicy::DEFAULT_SAFE,
+        })
+        .unwrap_err();
+
+        assert_eq!(error, DecisionLatencyError::IngestionBlocked);
+        assert!(error.discards_decision());
+    }
+
+    #[test]
+    fn rejects_decision_latency_when_execution_is_blocked() {
+        let observation = DecisionLatencyObservation {
+            execution_blocked_ms: 1,
+            ..decision_latency_observation(DecisionLatencyScenario::LargeWindow)
+        };
+
+        let error = measure_decision_latency(DecisionLatencyInput {
+            observations: &[observation],
+            policy: DecisionLatencyPolicy::DEFAULT_SAFE,
+        })
+        .unwrap_err();
+
+        assert_eq!(error, DecisionLatencyError::ExecutionBlocked);
+        assert!(error.discards_decision());
+    }
+
+    #[test]
+    fn rejects_and_discards_delayed_decision_latency() {
+        let observation = DecisionLatencyObservation {
+            decision_time_ms: DecisionLatencyPolicy::DEFAULT_SAFE.max_decision_time_ms + 1,
+            ..decision_latency_observation(DecisionLatencyScenario::LargeWindow)
+        };
+
+        let error = measure_decision_latency(DecisionLatencyInput {
+            observations: &[observation],
+            policy: DecisionLatencyPolicy::DEFAULT_SAFE,
+        })
+        .unwrap_err();
+
+        assert_eq!(error, DecisionLatencyError::DecisionDelayedDiscarded);
+        assert!(error.discards_decision());
+        assert_eq!(
+            error.action(),
+            DecisionLatencyAction::DiscardDelayedDecision
+        );
+    }
+
+    #[test]
+    fn rejects_decision_latency_when_observation_set_is_empty() {
+        let error = measure_decision_latency(DecisionLatencyInput {
+            observations: &[],
+            policy: DecisionLatencyPolicy::DEFAULT_SAFE,
+        })
+        .unwrap_err();
+
+        assert_eq!(error, DecisionLatencyError::EmptyObservationSet);
+    }
+
+    #[test]
+    fn rejects_decision_latency_when_policy_is_invalid() {
+        let policy = DecisionLatencyPolicy {
+            max_decision_time_ms: 0,
+            ..DecisionLatencyPolicy::DEFAULT_SAFE
+        };
+
+        let error = measure_decision_latency(DecisionLatencyInput {
+            observations: &[decision_latency_observation(
+                DecisionLatencyScenario::LargeWindow,
+            )],
+            policy,
+        })
+        .unwrap_err();
+
+        assert_eq!(error, DecisionLatencyError::InvalidPolicy);
     }
 }
